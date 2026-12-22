@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from openai import OpenAI
+import httpx
 
 BASE = Path(__file__).parent
 app = FastAPI(title="MT Voice Note API")
@@ -27,26 +27,33 @@ def icon():
 
 @app.post("/api/transcribe")
 async def transcribe(file: UploadFile = File(...)):
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise HTTPException(503, "Server မှာ OPENAI_API_KEY မသတ်မှတ်ရသေးပါ။")
-    data = await file.read()
-    if not data:
-        raise HTTPException(400, "အသံဖိုင် ဗလာဖြစ်နေပါတယ်။")
-    if len(data) > 25 * 1024 * 1024:
-        raise HTTPException(413, "အသံဖိုင်သည် 25 MB ထက်ကြီးနေပါတယ်။")
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if not key:
+        raise HTTPException(503, "Render မှာ GROQ_API_KEY ထည့်ပါ။")
+    data = await file.read(25000001)
+    if not data or len(data) > 25000000:
+        raise HTTPException(400, "အသံဖိုင် ဗလာဖြစ်နေပါတယ် သို့မဟုတ် 25 MB ကျော်နေပါတယ်။")
+    mime = (file.content_type or "").split(";")[0].lower()
+    ext = {"audio/mp4":"m4a","audio/x-m4a":"m4a","audio/webm":"webm",
+           "audio/ogg":"ogg","audio/mpeg":"mp3","audio/wav":"wav"}.get(mime)
+    if not ext:
+        raise HTTPException(415, "အသံဖိုင်ပုံစံကို မဖတ်နိုင်ပါ။")
     try:
-        client = OpenAI(api_key=api_key)
-        result = client.audio.transcriptions.create(
-            model="gpt-transcribe",
-            file=(file.filename or "recording.m4a", data, file.content_type or "application/octet-stream"),
-            response_format="json",
-            prompt="Transcribe the speech faithfully in its original language. If the speaker uses Myanmar language, write in Myanmar Unicode script. Preserve English technical terms when spoken."
-        )
-        return {"text": result.text}
-    except Exception as exc:
-        raise HTTPException(502, f"Transcription service error: {str(exc)}")
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("server:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+        async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
+            r = await client.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": "Bearer " + key},
+                files={"file": ("recording." + ext, data, mime)},
+                data={"model":"whisper-large-v3", "language":"my", "response_format":"json"})
+        if r.status_code in (401,403):
+            raise HTTPException(502, "Groq API Key နှင့် ခွင့်ပြုချက်ကို စစ်ပါ။")
+        if r.status_code == 429:
+            raise HTTPException(429, "Groq အသုံးပြုခွင့် ကန့်သတ်ချက်ပြည့်နေပါတယ်။ နောက်မှ ပြန်စမ်းပါ။")
+        if not r.is_success:
+            raise HTTPException(502, f"Groq error {r.status_code} • အသံတိုတိုဖြင့် ပြန်စမ်းပါ။")
+        text = (r.json().get("text") or "").strip()
+        if not text:
+            raise HTTPException(422, "အသံမကြားရပါ။ ထပ်ပြောကြည့်ပါ။")
+        return {"text": text}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        raise HTTPException(502, "Groq ဆီမှ စာသားမရပါ။ နောက်မှ ပြန်စမ်းပါ။")

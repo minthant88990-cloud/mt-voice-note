@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.svg">
+<title>MT Voice Note</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#151f30;--muted:#9aabc1;--line:#26364c;--cyan:#55d6c2;--white:#f5f7fb}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#14243a,var(--bg) 55%);color:var(--white);font-family:-apple-system,BlinkMacSystemFont,"Noto Sans Myanmar",sans-serif;min-height:100vh}
+main{max-width:560px;margin:auto;padding:env(safe-area-inset-top) 18px calc(28px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:12px;padding:25px 2px 22px}.logo{width:45px;height:45px;border-radius:15px;background:linear-gradient(135deg,#55d6c2,#248caa);display:grid;place-items:center;font-size:22px;color:#071522;font-weight:800}
+h1{font-size:21px;margin:0}header p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.panel{background:rgba(21,31,48,.94);border:1px solid var(--line);border-radius:22px;padding:20px;margin:14px 0;box-shadow:0 12px 35px #0002}
+.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.4px}.status{display:flex;justify-content:space-between;align-items:center}.pill{font-size:11px;border-radius:20px;padding:6px 10px;background:#173c3c;color:#83eadb}
+.timer{text-align:center;font-size:42px;font-variant-numeric:tabular-nums;font-weight:650;letter-spacing:1px;padding:22px 0 16px}
+.controls{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}.btn{border:0;border-radius:14px;padding:13px 17px;font-size:14px;font-weight:650;color:#071522;background:var(--cyan);cursor:pointer}.btn.secondary{background:#26364c;color:var(--white)}.btn.danger{background:#e35f70;color:white}.btn:disabled{opacity:.38}
+.hint{font-size:12px;color:var(--muted);line-height:1.6;margin:13px 0 0;text-align:center}
+textarea{width:100%;min-height:180px;resize:vertical;background:#0d1726;color:var(--white);border:1px solid var(--line);border-radius:14px;padding:14px;font:16px/1.8 inherit;outline:none}textarea:focus{border-color:var(--cyan)}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.actions .btn{flex:1;min-width:90px}
+#message{font-size:13px;color:var(--muted);min-height:22px;margin:12px 2px}.saved{font-size:12px;color:var(--muted);line-height:1.7}
+footer{text-align:center;color:#70839b;font-size:11px;padding:16px}
+</style></head>
+<body><main>
+<header><div class="logo">MT</div><div><h1>MT Voice Note</h1><p>Myanmar voice to text · Online edition</p></div></header>
+<section class="panel">
+ <div class="status"><span class="eyebrow">VOICE RECORDER</span><span class="pill" id="state">Ready</span></div>
+ <div class="timer" id="timer">00:00</div>
+ <div class="controls">
+  <button class="btn" id="record">● Record</button><button class="btn secondary" id="pause" disabled>Ⅱ Pause</button><button class="btn danger" id="stop" disabled>■ Stop</button>
+ </div>
+ <p class="hint">Record လုပ်ပြီး Stop နှိပ်ပါ။ ထို့နောက် Transcribe ကိုနှိပ်ပြီး စာသားပြောင်းနိုင်ပါတယ်။</p>
+</section>
+<section class="panel">
+ <div class="status"><span class="eyebrow">TRANSCRIPTION</span><span class="pill">Online · AI</span></div>
+ <div style="height:12px"></div>
+ <textarea id="transcript" placeholder="ပြောင်းလဲထားသော မြန်မာစာသားများ ဒီနေရာတွင် ပေါ်လာပါမည်။"></textarea>
+ <div class="actions">
+  <button class="btn" id="transcribe" disabled>စာသားပြောင်းမယ်</button>
+  <button class="btn secondary" id="copy">Copy</button>
+  <button class="btn secondary" id="share">Share</button>
+ </div>
+ <div id="message" role="status"></div>
+</section>
+<section class="panel">
+ <div class="eyebrow">RECORDING</div><p class="saved" id="fileInfo">အသံဖိုင် မရှိသေးပါ။</p>
+ <div class="actions"><button class="btn secondary" id="download" disabled>အသံဖိုင် Download</button><button class="btn secondary" id="clear">Clear</button></div>
+</section>
+<footer>MT Voice Note · Your recordings stay on this device until you send them for transcription.</footer>
+</main>
+<script>
+let recorder=null, chunks=[], audioBlob=null, started=0, elapsed=0, ticker=null;
+const $=id=>document.getElementById(id);
+function time(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function status(t){$('state').textContent=t}
+function msg(t){$('message').textContent=t}
+function setElapsed(){ $('timer').textContent=time(elapsed+ (recorder?.state==='recording'?Math.floor((Date.now()-started)/1000):0)); }
+$('record').onclick=async()=>{
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  chunks=[]; recorder=new MediaRecorder(stream); recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  recorder.onstop=()=>{audioBlob=new Blob(chunks,{type:recorder.mimeType||'audio/mp4'});stream.getTracks().forEach(t=>t.stop());$('transcribe').disabled=false;$('download').disabled=false;$('fileInfo').textContent=`အသံဖိုင်အရွယ်အစား ${(audioBlob.size/1024/1024).toFixed(2)} MB · ${audioBlob.type}`;status('Recorded');setElapsed();};
+  recorder.start();started=Date.now();ticker=setInterval(setElapsed,500);$('record').disabled=true;$('pause').disabled=false;$('stop').disabled=false;status('Recording');msg('အသံဖမ်းနေပါသည်…');
+ }catch(e){msg('Microphone ခွင့်ပြုချက်မရပါ။ iPhone Settings / Safari မှ Microphone ကို Allow လုပ်ပါ။');}
+};
+$('pause').onclick=()=>{if(!recorder)return;if(recorder.state==='recording'){recorder.pause();elapsed+=Math.floor((Date.now()-started)/1000);$('pause').textContent='▶ Resume';status('Paused')}else{recorder.resume();started=Date.now();$('pause').textContent='Ⅱ Pause';status('Recording')}setElapsed()};
+$('stop').onclick=()=>{if(recorder&&recorder.state!=='inactive'){recorder.stop();clearInterval(ticker);$('record').disabled=false;$('pause').disabled=true;$('stop').disabled=true;$('pause').textContent='Ⅱ Pause';}};
+$('transcribe').onclick=async()=>{
+ if(!audioBlob)return; $('transcribe').disabled=true;msg('AI က အသံကို စာသားပြောင်းနေပါသည်…');
+ const ext=audioBlob.type.includes('mp4')?'m4a':audioBlob.type.includes('ogg')?'ogg':'webm';
+ const form=new FormData();form.append('file',audioBlob,`recording.${ext}`);
+ try{const r=await fetch('/api/transcribe',{method:'POST',body:form});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Transcription failed');$('transcript').value=data.text||'';msg('စာသားပြောင်းပြီးပါပြီ။ လိုအပ်ပါက ပြင်ဆင်နိုင်ပါတယ်။');}
+ catch(e){msg('မအောင်မြင်ပါ: '+e.message+' · Internet နှင့် Server ကို စစ်ဆေးပါ။');}
+ finally{$('transcribe').disabled=false;}
+};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('transcript').value);msg('စာသား Copy လုပ်ပြီးပါပြီ။')}catch(e){msg('Copy မလုပ်နိုင်ပါ။ စာသားကို ဖိပြီး Select လုပ်ပါ။')}};
+$('share').onclick=async()=>{const text=$('transcript').value;if(!text)return msg('မျှဝေရန် စာသားမရှိသေးပါ။');if(navigator.share){try{await navigator.share({title:'MT Voice Note',text})}catch(e){}}else{await navigator.clipboard.writeText(text);msg('Share မရနိုင်သဖြင့် Copy လုပ်ပေးထားပါတယ်။')}};
+$('download').onclick=()=>{if(!audioBlob)return;const a=document.createElement('a');a.href=URL.createObjectURL(audioBlob);a.download='mt-voice-note.'+(audioBlob.type.includes('mp4')?'m4a':'webm');a.click();URL.revokeObjectURL(a.href)};
+$('clear').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();audioBlob=null;chunks=[];elapsed=0;$('timer').textContent='00:00';$('transcript').value='';$('fileInfo').textContent='အသံဖိုင် မရှိသေးပါ။';$('transcribe').disabled=true;$('download').disabled=true;status('Ready');msg('ရှင်းလင်းပြီးပါပြီ။')};
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+</script></body></html>
